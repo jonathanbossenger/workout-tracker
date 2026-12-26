@@ -19,7 +19,7 @@ Workout Tracker makes it easy to set up and track workouts, then review logged h
 - Users can log workouts by day and date, including exercises, weights, repetitions, sets, and custom exercises.
 - Users can configure the weekday assigned to each workout type.
 - Users can review workout history and delete logged workouts.
-- Users can view progress toward the bench, squat, and deadlift total goal and inspect exercise progress charts.
+- Users can inspect exercise progress charts.
 - The app supports Google sign-in.
 - The app is built as a Spacefast Zero web capsule.
 

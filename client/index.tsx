@@ -1,22 +1,8 @@
-import { createContext, type ComponentChildren } from "preact";
+import type { ComponentChildren } from "preact";
 import { navigate, SignInWithGoogle, signOut, useAuth, useMutation, useQuery } from "@spacefast/zero/client";
 import { Avatar, Button, Dialog, Menu, MenuItem, MenuSeparator, Select, Spinner } from "@spacefast/zero/kit";
-import { useCallback, useContext, useEffect, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { WEEKDAYS, type WorkoutSettings } from "../shared/workout";
-
-type SaveAction = { onSave: () => void; disabled: boolean };
-type WorkoutActions = {
-  saveAction: SaveAction | null;
-  setSaveAction: (action: SaveAction | null) => void;
-};
-
-const WorkoutActionsContext = createContext<WorkoutActions | null>(null);
-
-export function useWorkoutActions() {
-  const actions = useContext(WorkoutActionsContext);
-  if (!actions) throw new Error("useWorkoutActions must be used inside Layout");
-  return actions;
-}
 
 const DEFAULT_SETTINGS: WorkoutSettings = {
   pushDay: "Monday",
@@ -84,18 +70,20 @@ function ConfigureDialog({
 
 function AuthControls() {
   const auth = useAuth();
-  const { saveAction } = useWorkoutActions();
   const settings = useQuery<WorkoutSettings>("settings");
   const [configureOpen, setConfigureOpen] = useState(false);
+  const isLocalDev =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
   if (auth.isLoading) return <Spinner size="sm" />;
-  if (auth.isGuest) return <SignInWithGoogle />;
+  if (auth.isGuest && !isLocalDev) return <SignInWithGoogle />;
   return (
     <>
       <Menu
         align="end"
         label={
           <>
-            <Avatar name={auth.displayName} size="md" />
+            <Avatar name={auth.displayName || "Local user"} size="md" />
             <span class="sr-only">Open profile menu</span>
           </>
         }
@@ -106,9 +94,6 @@ function AuthControls() {
         <MenuSeparator />
         <MenuItem onSelect={() => setConfigureOpen(true)}>Configure</MenuItem>
         <MenuSeparator />
-        <MenuItem disabled={!saveAction || saveAction.disabled} onSelect={() => saveAction?.onSave()}>
-          Save workout
-        </MenuItem>
         <MenuItem onSelect={() => void signOut()}>Sign out</MenuItem>
       </Menu>
       <ConfigureDialog open={configureOpen} onClose={() => setConfigureOpen(false)} settings={settings} />
@@ -117,18 +102,13 @@ function AuthControls() {
 }
 
 export function Layout({ children }: { children: ComponentChildren }) {
-  const [saveAction, setSaveAction] = useState<SaveAction | null>(null);
-  const setSaveActionValue = useCallback((action: SaveAction | null) => setSaveAction(action), []);
-
   return (
-    <WorkoutActionsContext.Provider value={{ saveAction, setSaveAction: setSaveActionValue }}>
-      <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
-        <header class="flex items-center justify-between gap-3 px-4 pt-4">
-          <span class="text-base font-semibold text-ink">Workout Tracker</span>
-          <AuthControls />
-        </header>
-        <main class="flex flex-1 flex-col gap-4 px-3 pb-6 pt-3 sm:px-4">{children}</main>
-      </div>
-    </WorkoutActionsContext.Provider>
+    <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
+      <header class="flex items-center justify-between gap-3 px-4 pt-4">
+        <span class="text-base font-semibold text-ink">Workout Tracker</span>
+        <AuthControls />
+      </header>
+      <main class="flex flex-1 flex-col gap-4 px-3 pb-6 pt-3 sm:px-4">{children}</main>
+    </div>
   );
 }

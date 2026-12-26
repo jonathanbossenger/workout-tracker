@@ -2,9 +2,9 @@ import { capsule, endpoint, mutation, query, string, table, text } from "@spacef
 
 import { cleanName, WEEKDAYS, type ExerciseInput, type Weekday } from "../shared/workout";
 
-const num = (v: unknown) => {
+const num = (v: unknown): number | null => {
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 && n < 10000 ? n : 0;
+  return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
 };
 
 const isWeekday = (value: string): value is Weekday => WEEKDAYS.includes(value as Weekday);
@@ -57,21 +57,24 @@ export default capsule({
     logWorkout: mutation(
       async (ctx, day: string, date: string, notes: string, exercises: ExerciseInput[]) => {
         const ownerId = ctx.auth.userId;
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Enter a valid workout date.");
         const existing = await ctx.db.workouts
           .withIndex("by_owner_date", (range) => range.eq("ownerId", ownerId).eq("date", date))
           .collect();
         const rows: { exercise: string; setNo: string; weight: string; reps: string }[] = [];
         for (const ex of exercises ?? []) {
           const exercise = cleanName(String(ex.name ?? ""));
-          if (!exercise) continue;
+          if (!exercise) throw new Error("Each exercise needs a name.");
           (ex.sets ?? []).forEach((s, i) => {
+            const weight = num(s.weight);
             const reps = num(s.reps);
-            if (reps <= 0) return;
-            rows.push({ exercise, setNo: String(i + 1), weight: String(num(s.weight)), reps: String(reps) });
+            if (weight === null || reps === null || !Number.isInteger(reps) || reps <= 0) {
+              throw new Error("Weights must be non-negative numbers and reps must be whole numbers greater than zero.");
+            }
+            rows.push({ exercise, setNo: String(i + 1), weight: String(weight), reps: String(reps) });
           });
         }
-        if (rows.length === 0) return;
+        if (rows.length === 0) throw new Error("Add at least one set before saving.");
         const existingWorkout = existing[0];
         const workout = existingWorkout
           ? await ctx.db.workouts.update(existingWorkout.id, {

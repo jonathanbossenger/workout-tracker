@@ -64,10 +64,6 @@ export const TEMPLATES: Record<DayName, TemplateExercise[]> = {
   ],
 };
 
-// "1000 club" goal from the spreadsheet's last tab: bench + squat + deadlift total.
-export const BIG_THREE = ["Bench Press", "Barbell Squat", "Romanian Deadlift"];
-export const TOTAL_GOAL = 1000;
-
 export type Workout = {
   id: string;
   day: string;

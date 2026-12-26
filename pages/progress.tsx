@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery } from "@spacefast/zero/client";
-import { LineChart, StatTile } from "@spacefast/zero/charts";
-import { Card, EmptyState, Progress, Select } from "@spacefast/zero/kit";
+import { LineChart } from "@spacefast/zero/charts";
+import { Card, EmptyState, Select } from "@spacefast/zero/kit";
 import { useState } from "preact/hooks";
-import { BIG_THREE, TOTAL_GOAL, est1RM, type SetRow } from "../shared/workout";
+import { est1RM, type SetRow } from "../shared/workout";
 
 export default function ProgressPage() {
   const sets = useQuery<SetRow[]>("sets");
@@ -34,45 +34,27 @@ export default function ProgressPage() {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, v]) => ({ date, weight: v.weight, e1rm: Math.round(v.e1rm * 10) / 10 }));
 
-  const best = (name: string) =>
-    Math.max(0, ...sets.filter((s) => s.exercise === name).map((s) => Number(s.weight)));
-  const total = BIG_THREE.reduce((t, n) => t + best(n), 0);
-
   return (
-    <div class="flex flex-col gap-4">
-      <Card title={`${TOTAL_GOAL} club`} subtitle="Best bench + squat + deadlift weights logged">
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {BIG_THREE.map((n) => (
-            <StatTile key={n} label={n} value={`${best(n)} kg`} />
-          ))}
-          <StatTile label="Total" value={`${total} / ${TOTAL_GOAL}`} />
-        </div>
-        <div class="mt-3">
-          <Progress value={Math.min(100, (total / TOTAL_GOAL) * 100)} />
-        </div>
-      </Card>
-
-      <Card title="Exercise progress">
-        <Select
-          aria-label="Exercise"
-          value={exercise}
-          onChange={(e: Event) => setSelected((e.currentTarget as HTMLSelectElement).value)}
-        >
-          {names.map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </Select>
-        <div class="mt-4">
-          <LineChart
-            data={data}
-            x="date"
-            series={[
-              { key: "weight", label: "Top weight (kg)" },
-              { key: "e1rm", label: "Est. 1RM (kg)" },
-            ]}
-          />
-        </div>
-      </Card>
-    </div>
+    <Card title="Exercise progress">
+      <Select
+        aria-label="Exercise"
+        value={exercise}
+        onChange={(e: Event) => setSelected((e.currentTarget as HTMLSelectElement).value)}
+      >
+        {names.map((n) => (
+          <option key={n} value={n}>{n}</option>
+        ))}
+      </Select>
+      <div class="mt-4">
+        <LineChart
+          data={data}
+          x="date"
+          series={[
+            { key: "weight", label: "Top weight (kg)" },
+            { key: "e1rm", label: "Est. 1RM (kg)" },
+          ]}
+        />
+      </div>
+    </Card>
   );
 }
