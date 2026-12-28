@@ -1,6 +1,16 @@
 import { capsule, endpoint, mutation, query, string, table, text } from "@spacefast/zero/server";
 
-import { cleanName, WEEKDAYS, type ExerciseInput, type Weekday } from "../shared/workout";
+import {
+  cleanName,
+  defaultExerciseSettings,
+  defaultWorkoutSettings,
+  TEMPLATES,
+  WEEKDAYS,
+  type DayName,
+  type ExerciseInput,
+  type WorkoutExerciseSetting,
+  type Weekday,
+} from "../shared/workout";
 
 const num = (v: unknown): number | null => {
   const n = Number(v);
@@ -8,6 +18,55 @@ const num = (v: unknown): number | null => {
 };
 
 const isWeekday = (value: string): value is Weekday => WEEKDAYS.includes(value as Weekday);
+
+function readExerciseSettings(value: string | undefined, day: DayName): WorkoutExerciseSetting[] {
+  const fallback = defaultExerciseSettings(day);
+  if (!value) return fallback;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return fallback;
+    const known = new Map(TEMPLATES[day].map((exercise) => [exercise.name, exercise]));
+    const seen = new Set<string>();
+    const result: WorkoutExerciseSetting[] = [];
+    for (const entry of parsed) {
+      if (
+        !entry ||
+        typeof entry !== "object" ||
+        typeof (entry as { name?: unknown }).name !== "string" ||
+        typeof (entry as { enabled?: unknown }).enabled !== "boolean"
+      ) continue;
+      const name = cleanName((entry as { name: string }).name);
+      if (!known.has(name) || seen.has(name)) continue;
+      seen.add(name);
+      result.push({ name, enabled: (entry as { enabled: boolean }).enabled });
+    }
+    for (const exercise of fallback) {
+      if (!seen.has(exercise.name)) result.push(exercise);
+    }
+    return result;
+  } catch {
+    return fallback;
+  }
+}
+
+function settingsResult(row?: {
+  pushDay: string;
+  pullDay: string;
+  legsDay: string;
+  pushExercises?: string;
+  pullExercises?: string;
+  legsExercises?: string;
+}) {
+  const fallback = defaultWorkoutSettings();
+  return {
+    pushDay: isWeekday(row?.pushDay ?? "") ? row!.pushDay as Weekday : fallback.pushDay,
+    pullDay: isWeekday(row?.pullDay ?? "") ? row!.pullDay as Weekday : fallback.pullDay,
+    legsDay: isWeekday(row?.legsDay ?? "") ? row!.legsDay as Weekday : fallback.legsDay,
+    pushExercises: readExerciseSettings(row?.pushExercises, "Push"),
+    pullExercises: readExerciseSettings(row?.pullExercises, "Pull"),
+    legsExercises: readExerciseSettings(row?.legsExercises, "Legs"),
+  };
+}
 
 export default capsule({
   name: "Workout Tracker",
@@ -31,6 +90,9 @@ export default capsule({
       pushDay: string(),
       pullDay: string(),
       legsDay: string(),
+      pushExercises: string().default(""),
+      pullExercises: string().default(""),
+      legsExercises: string().default(""),
       ownerId: string(),
     }).index("by_owner", ["ownerId"]),
   },
@@ -50,7 +112,7 @@ export default capsule({
       const rows = await ctx.db.settings
         .withIndex("by_owner", (range) => range.eq("ownerId", ctx.auth.userId))
         .take(1);
-      return rows[0] ?? { pushDay: "Monday", pullDay: "Wednesday", legsDay: "Friday" };
+      return settingsResult(rows[0]);
     }),
   },
   mutations: {
@@ -104,13 +166,29 @@ export default capsule({
         }
       }
     ),
-    saveSettings: mutation(async (ctx, pushDay: string, pullDay: string, legsDay: string) => {
+    saveSettings: mutation(async (
+      ctx,
+      pushDay: string,
+      pullDay: string,
+      legsDay: string,
+      pushExercises: string,
+      pullExercises: string,
+      legsExercises: string,
+    ) => {
       if (!isWeekday(pushDay) || !isWeekday(pullDay) || !isWeekday(legsDay)) return;
       const ownerId = ctx.auth.userId;
+      const values = {
+        pushDay,
+        pullDay,
+        legsDay,
+        pushExercises: JSON.stringify(readExerciseSettings(pushExercises, "Push")),
+        pullExercises: JSON.stringify(readExerciseSettings(pullExercises, "Pull")),
+        legsExercises: JSON.stringify(readExerciseSettings(legsExercises, "Legs")),
+        ownerId,
+      };
       const existing = await ctx.db.settings
         .withIndex("by_owner", (range) => range.eq("ownerId", ownerId))
         .take(1);
-      const values = { pushDay, pullDay, legsDay, ownerId };
       if (existing[0]) {
         await ctx.db.settings.update(existing[0].id, values);
       } else {

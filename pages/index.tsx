@@ -7,6 +7,7 @@ import {
   DAYS,
   TEMPLATES,
   cleanName,
+  type WorkoutExerciseSetting,
   todayISO,
   workoutDayForDate,
   type DayName,
@@ -25,7 +26,13 @@ type Draft = {
   newExerciseAlt: boolean;
 };
 
-const draftStorageKey = (day: DayName, date: string) => `workout-tracker:draft:${day}:${date}`;
+const draftStorageKey = (day: DayName, date: string, settings?: WorkoutSettings) => {
+  const exerciseSettings = settings?.[
+    day === "Push" ? "pushExercises" : day === "Pull" ? "pullExercises" : "legsExercises"
+  ];
+  const configuration = JSON.stringify(exerciseSettings ?? []);
+  return `workout-tracker:draft:${day}:${date}:${configuration}`;
+};
 const restoredExerciseKey = (day: DayName, date: string) =>
   `workout-tracker:restored:incline-dumbbell-press:${day}:${date}`;
 
@@ -94,22 +101,30 @@ function restoreInclineDumbbellPress(rows: Row[], day: DayName): Row[] {
 }
 
 // Start from the last logged session for this day, falling back to the spreadsheet template.
-function buildRows(day: DayName, workouts: Workout[], sets: SetRow[]): Row[] {
+function buildRows(day: DayName, workouts: Workout[], sets: SetRow[], settings?: WorkoutSettings): Row[] {
   const last = [...workouts]
     .filter((w) => w.day === day)
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
   const lastSets = last ? sets.filter((s) => s.workoutId === last.id) : [];
-  const rows: Row[] = TEMPLATES[day].map((t) => {
+  const configured = settings?.[day === "Push" ? "pushExercises" : day === "Pull" ? "pullExercises" : "legsExercises"];
+  const configuredByName = new Map((configured ?? []).map((item: WorkoutExerciseSetting) => [item.name, item]));
+  const templates = [...TEMPLATES[day]].sort((a, b) => {
+    const aIndex = configured?.findIndex((item) => item.name === a.name) ?? -1;
+    const bIndex = configured?.findIndex((item) => item.name === b.name) ?? -1;
+    return (aIndex < 0 ? 999 : aIndex) - (bIndex < 0 ? 999 : bIndex);
+  });
+  const rows: Row[] = templates.map((t) => {
     const prev = lastSets
       .filter((s) => s.exercise === t.name)
       .sort((a, b) => Number(a.setNo) - Number(b.setNo));
     const initialSets = prev.length
       ? prev.map((s) => ({ weight: s.weight, reps: s.reps }))
       : t.reps.map((r) => ({ weight: String(t.weight), reps: String(r) }));
+    const preference = configuredByName.get(t.name);
     return {
       name: t.name,
-      alt: !!t.alt,
-      enabled: last ? prev.length > 0 : !t.alt,
+      alt: preference ? !preference.enabled : !!t.alt,
+      enabled: preference ? preference.enabled : last ? prev.length > 0 : !t.alt,
       sets: ensureTwoSets(initialSets, String(t.weight)),
     };
   });
@@ -139,7 +154,8 @@ export default function LogPage() {
   const [saveError, setSaveError] = useState("");
   const [draftReadyKey, setDraftReadyKey] = useState("");
   const loaded = workouts !== undefined && sets !== undefined;
-  const currentDraftKey = draftStorageKey(day, date);
+  const settings = useQuery<WorkoutSettings>("settings");
+  const currentDraftKey = draftStorageKey(day, date, settings);
 
   // Rebuild only on day/date change or first load, so live updates don't clobber edits.
   useEffect(() => {
@@ -147,7 +163,7 @@ export default function LogPage() {
     const draft = readDraft(currentDraftKey);
     let nextRows = draft
       ? draft.rows.map((row) => ({ ...row, sets: ensureTwoSets(row.sets) }))
-      : buildRows(day, workouts!, sets!);
+      : buildRows(day, workouts!, sets!, settings);
     if (draft && typeof window !== "undefined") {
       try {
         if (!window.localStorage.getItem(restoredExerciseKey(day, date))) {
@@ -162,7 +178,7 @@ export default function LogPage() {
     setNewName(draft?.newName ?? "");
     setNewExerciseAlt(draft?.newExerciseAlt ?? false);
     setDraftReadyKey(currentDraftKey);
-  }, [day, date, loaded]);
+  }, [day, date, loaded, settings]);
 
   useEffect(() => {
     if (!loaded || draftReadyKey !== currentDraftKey || typeof window === "undefined") return;
@@ -176,7 +192,6 @@ export default function LogPage() {
     }
   }, [rows, newName, newExerciseAlt, currentDraftKey, draftReadyKey, loaded]);
 
-  const settings = useQuery<WorkoutSettings>("settings");
   useEffect(() => {
     if (!settings) return;
     const configuredDay = workoutDayForDate(date, settings);

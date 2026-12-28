@@ -1,14 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { navigate, SignInWithGoogle, signOut, useAuth, useMutation, useQuery } from "@spacefast/zero/client";
-import { Avatar, Button, Dialog, Menu, MenuItem, MenuSeparator, Select, Spinner } from "@spacefast/zero/kit";
+import { Avatar, Badge, Button, Dialog, Icon, Menu, MenuItem, MenuSeparator, Select, Spinner, Tabs, TabsContent, TabsList, TabsTrigger } from "@spacefast/zero/kit";
 import { useEffect, useState } from "preact/hooks";
-import { WEEKDAYS, type WorkoutSettings } from "../shared/workout";
-
-const DEFAULT_SETTINGS: WorkoutSettings = {
-  pushDay: "Monday",
-  pullDay: "Wednesday",
-  legsDay: "Friday",
-};
+import { DAYS, defaultWorkoutSettings, WEEKDAYS, type DayName, type WorkoutExerciseSetting, type WorkoutSettings } from "../shared/workout";
 
 function ConfigureDialog({
   open,
@@ -19,24 +13,53 @@ function ConfigureDialog({
   onClose: () => void;
   settings: WorkoutSettings | undefined;
 }) {
-  const saveSettings = useMutation<[string, string, string], void>("saveSettings");
-  const [draft, setDraft] = useState<WorkoutSettings>(DEFAULT_SETTINGS);
+  const saveSettings = useMutation<[string, string, string, string, string, string], void>("saveSettings");
+  const [draft, setDraft] = useState<WorkoutSettings>(defaultWorkoutSettings());
+  const [activeDay, setActiveDay] = useState<DayName>("Push");
 
   useEffect(() => {
-    if (settings) setDraft(settings);
+    if (settings) {
+      setDraft(settings);
+      setActiveDay("Push");
+    }
   }, [open, settings]);
 
   async function save() {
-    await saveSettings(draft.pushDay, draft.pullDay, draft.legsDay);
+    await saveSettings(
+      draft.pushDay,
+      draft.pullDay,
+      draft.legsDay,
+      JSON.stringify(draft.pushExercises),
+      JSON.stringify(draft.pullExercises),
+      JSON.stringify(draft.legsExercises),
+    );
     onClose();
   }
+
+  const dayField = (day: DayName): "pushDay" | "pullDay" | "legsDay" =>
+    day === "Push" ? "pushDay" : day === "Pull" ? "pullDay" : "legsDay";
+  const exerciseField = (day: DayName): "pushExercises" | "pullExercises" | "legsExercises" =>
+    day === "Push" ? "pushExercises" : day === "Pull" ? "pullExercises" : "legsExercises";
+  const updateExercises = (day: DayName, update: (items: WorkoutExerciseSetting[]) => WorkoutExerciseSetting[]) => {
+    const key = exerciseField(day);
+    setDraft((current) => ({ ...current, [key]: update(current[key]) }));
+  };
+  const moveExercise = (day: DayName, index: number, direction: -1 | 1) => {
+    updateExercises(day, (items) => {
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= items.length) return items;
+      const next = [...items];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+  };
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Configure workout days"
-      description="Choose the weekday for each workout type."
+      title="Configure workouts"
+      description="Set each workout day, choose default exercises, and arrange their order."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -44,26 +67,84 @@ function ConfigureDialog({
         </>
       }
     >
-      <div class="flex flex-col gap-3">
-        {([
-          ["Push", "pushDay"],
-          ["Pull", "pullDay"],
-          ["Legs", "legsDay"],
-        ] as const).map(([label, key]) => (
-          <label class="flex items-center justify-between gap-3 text-sm font-medium text-ink" key={key}>
-            {label}
-            <Select
-              class="w-40"
-              value={draft[key]}
-              onChange={(e: Event) =>
-                setDraft((current) => ({ ...current, [key]: (e.currentTarget as HTMLSelectElement).value }))
-              }
-            >
-              {WEEKDAYS.map((weekday) => <option key={weekday} value={weekday}>{weekday}</option>)}
-            </Select>
-          </label>
-        ))}
-      </div>
+      <Tabs value={activeDay} onValueChange={(value) => setActiveDay(value as DayName)}>
+        <TabsList>
+          {DAYS.map((day) => (
+            <TabsTrigger key={day} value={day} current={activeDay} onSelect={(value) => setActiveDay(value as DayName)}>
+              {day}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {DAYS.map((day) => {
+          const dayKey = dayField(day);
+          const exerciseKey = exerciseField(day);
+          return (
+            <TabsContent key={day} value={day} current={activeDay}>
+              <div class="mt-4 flex flex-col gap-4">
+                <label class="flex items-center justify-between gap-3 text-sm font-medium text-ink">
+                  Workout day
+                  <Select
+                    class="w-40"
+                    value={draft[dayKey]}
+                    onChange={(e: Event) =>
+                      setDraft((current) => ({ ...current, [dayKey]: (e.currentTarget as HTMLSelectElement).value }))
+                    }
+                  >
+                    {WEEKDAYS.map((weekday) => <option key={weekday} value={weekday}>{weekday}</option>)}
+                  </Select>
+                </label>
+                <div>
+                  <p class="text-sm font-medium text-ink">Default exercises</p>
+                  <p class="mt-1 text-xs text-ink-muted">Checked exercises are defaults; unchecked exercises stay available as alternatives.</p>
+                </div>
+                <div class="flex flex-col gap-2">
+                  {draft[exerciseKey].map((exercise, index) => (
+                    <div key={exercise.name} class="flex items-center gap-2 rounded-lg border border-line p-2">
+                      <input
+                        class="size-5 shrink-0"
+                        type="checkbox"
+                        checked={exercise.enabled}
+                        aria-label={`Include ${exercise.name}`}
+                        onChange={() =>
+                          updateExercises(day, (items) =>
+                            items.map((item) => item.name === exercise.name ? { ...item, enabled: !item.enabled } : item)
+                          )
+                        }
+                      />
+                      <span class="min-w-0 flex-1 text-sm text-ink">{exercise.name}</span>
+                      {!exercise.enabled ? (
+                        <Badge tone="neutral">alt</Badge>
+                      ) : null}
+                      <div class="flex shrink-0 gap-1">
+                        <Button
+                          size="icon"
+                          type="button"
+                          variant="ghost"
+                          aria-label={`Move ${exercise.name} up`}
+                          disabled={index === 0}
+                          onClick={() => moveExercise(day, index, -1)}
+                        >
+                          <Icon name="chevron-up" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          type="button"
+                          variant="ghost"
+                          aria-label={`Move ${exercise.name} down`}
+                          disabled={index === draft[exerciseKey].length - 1}
+                          onClick={() => moveExercise(day, index, 1)}
+                        >
+                          <Icon name="chevron-down" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </TabsContent>
+          );
+        })}
+      </Tabs>
     </Dialog>
   );
 }

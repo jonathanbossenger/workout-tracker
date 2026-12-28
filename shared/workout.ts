@@ -8,7 +8,33 @@ export type WorkoutSettings = {
   pushDay: Weekday;
   pullDay: Weekday;
   legsDay: Weekday;
+  pushExercises: WorkoutExerciseSetting[];
+  pullExercises: WorkoutExerciseSetting[];
+  legsExercises: WorkoutExerciseSetting[];
 };
+
+export type WorkoutExerciseSetting = {
+  name: string;
+  enabled: boolean;
+};
+
+export function defaultExerciseSettings(day: DayName): WorkoutExerciseSetting[] {
+  return TEMPLATES[day].map((exercise) => ({
+    name: exercise.name,
+    enabled: !exercise.alt,
+  }));
+}
+
+export function defaultWorkoutSettings(): WorkoutSettings {
+  return {
+    pushDay: "Monday",
+    pullDay: "Wednesday",
+    legsDay: "Friday",
+    pushExercises: defaultExerciseSettings("Push"),
+    pullExercises: defaultExerciseSettings("Pull"),
+    legsExercises: defaultExerciseSettings("Legs"),
+  };
+}
 
 export function workoutDayForDate(date: string, settings: WorkoutSettings): DayName | null {
   const parsed = new Date(`${date}T00:00:00`);
