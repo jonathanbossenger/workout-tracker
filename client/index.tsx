@@ -108,7 +108,7 @@ export function Layout({ children }: { children: ComponentChildren }) {
         <span class="text-base font-semibold text-ink">Workout Tracker</span>
         <AuthControls />
       </header>
-      <main class="flex flex-1 flex-col gap-4 px-3 pb-6 pt-3 sm:px-4">{children}</main>
+      <main class="flex flex-1 flex-col gap-3 px-2 pb-6 pt-2 sm:gap-4 sm:px-4 sm:pt-3">{children}</main>
     </div>
   );
 }

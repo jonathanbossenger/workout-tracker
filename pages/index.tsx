@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@spacefast/zero/client";
-import { Badge, Button, Card, Checkbox, Input, Select } from "@spacefast/zero/kit";
+import { Badge, Button, Card, Checkbox, Input, Tabs, TabsList, TabsTrigger } from "@spacefast/zero/kit";
 import { useEffect, useState } from "preact/hooks";
 import {
   DAYS,
@@ -19,7 +19,6 @@ import {
 type Row = { name: string; enabled: boolean; alt: boolean; sets: { weight: string; reps: string }[] };
 type Field = "weight" | "reps";
 type FieldErrors = Record<string, string>;
-type DraftStatus = "preparing" | "restored" | "saved" | "unavailable";
 type Draft = {
   rows: Row[];
   newName: string;
@@ -27,6 +26,8 @@ type Draft = {
 };
 
 const draftStorageKey = (day: DayName, date: string) => `workout-tracker:draft:${day}:${date}`;
+const restoredExerciseKey = (day: DayName, date: string) =>
+  `workout-tracker:restored:incline-dumbbell-press:${day}:${date}`;
 
 function readDraft(key: string): Draft | null {
   if (typeof window === "undefined") return null;
@@ -69,6 +70,29 @@ function fieldError(field: Field, value: string): string | null {
   return null;
 }
 
+function ensureTwoSets(sets: Row["sets"], fallbackWeight = "0"): Row["sets"] {
+  const next = sets.map((set) => ({ ...set }));
+  while (next.length < 2) {
+    next.push({ ...(next[next.length - 1] ?? { weight: fallbackWeight, reps: "10" }) });
+  }
+  return next;
+}
+
+function restoreInclineDumbbellPress(rows: Row[], day: DayName): Row[] {
+  const name = "Incline Dumbbell Press";
+  if (day !== "Push" || rows.some((row) => row.name === name)) return rows;
+  const template = TEMPLATES[day].find((exercise) => exercise.name === name);
+  if (!template) return rows;
+  const row: Row = {
+    name: template.name,
+    alt: !!template.alt,
+    enabled: true,
+    sets: ensureTwoSets(template.reps.map((reps) => ({ weight: String(template.weight), reps: String(reps) })), String(template.weight)),
+  };
+  const insertAt = TEMPLATES[day].findIndex((exercise) => exercise.name === name);
+  return [...rows.slice(0, insertAt), row, ...rows.slice(insertAt)];
+}
+
 // Start from the last logged session for this day, falling back to the spreadsheet template.
 function buildRows(day: DayName, workouts: Workout[], sets: SetRow[]): Row[] {
   const last = [...workouts]
@@ -79,13 +103,14 @@ function buildRows(day: DayName, workouts: Workout[], sets: SetRow[]): Row[] {
     const prev = lastSets
       .filter((s) => s.exercise === t.name)
       .sort((a, b) => Number(a.setNo) - Number(b.setNo));
+    const initialSets = prev.length
+      ? prev.map((s) => ({ weight: s.weight, reps: s.reps }))
+      : t.reps.map((r) => ({ weight: String(t.weight), reps: String(r) }));
     return {
       name: t.name,
       alt: !!t.alt,
       enabled: last ? prev.length > 0 : !t.alt,
-      sets: prev.length
-        ? prev.map((s) => ({ weight: s.weight, reps: s.reps }))
-        : t.reps.map((r) => ({ weight: String(t.weight), reps: String(r) })),
+      sets: ensureTwoSets(initialSets, String(t.weight)),
     };
   });
   const known = new Set(rows.map((r) => r.name));
@@ -94,7 +119,7 @@ function buildRows(day: DayName, workouts: Workout[], sets: SetRow[]): Row[] {
     const prev = lastSets
       .filter((s) => s.exercise === name)
       .sort((a, b) => Number(a.setNo) - Number(b.setNo));
-    rows.push({ name, alt: false, enabled: true, sets: prev.map((s) => ({ weight: s.weight, reps: s.reps })) });
+    rows.push({ name, alt: false, enabled: true, sets: ensureTwoSets(prev.map((s) => ({ weight: s.weight, reps: s.reps }))) });
   }
   return rows;
 }
@@ -112,7 +137,6 @@ export default function LogPage() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saveError, setSaveError] = useState("");
-  const [draftStatus, setDraftStatus] = useState<DraftStatus>("preparing");
   const [draftReadyKey, setDraftReadyKey] = useState("");
   const loaded = workouts !== undefined && sets !== undefined;
   const currentDraftKey = draftStorageKey(day, date);
@@ -121,11 +145,23 @@ export default function LogPage() {
   useEffect(() => {
     if (!loaded) return;
     const draft = readDraft(currentDraftKey);
-    setRows(draft?.rows ?? buildRows(day, workouts!, sets!));
+    let nextRows = draft
+      ? draft.rows.map((row) => ({ ...row, sets: ensureTwoSets(row.sets) }))
+      : buildRows(day, workouts!, sets!);
+    if (draft && typeof window !== "undefined") {
+      try {
+        if (!window.localStorage.getItem(restoredExerciseKey(day, date))) {
+          nextRows = restoreInclineDumbbellPress(nextRows, day);
+          window.localStorage.setItem(restoredExerciseKey(day, date), "1");
+        }
+      } catch {
+        nextRows = restoreInclineDumbbellPress(nextRows, day);
+      }
+    }
+    setRows(nextRows);
     setNewName(draft?.newName ?? "");
     setNewExerciseAlt(draft?.newExerciseAlt ?? false);
     setDraftReadyKey(currentDraftKey);
-    setDraftStatus(draft ? "restored" : "saved");
   }, [day, date, loaded]);
 
   useEffect(() => {
@@ -135,9 +171,8 @@ export default function LogPage() {
         currentDraftKey,
         JSON.stringify({ rows, newName, newExerciseAlt } satisfies Draft)
       );
-      setDraftStatus("saved");
     } catch {
-      setDraftStatus("unavailable");
+      // Local draft persistence is best effort; saving the workout remains available.
     }
   }, [rows, newName, newExerciseAlt, currentDraftKey, draftReadyKey, loaded]);
 
@@ -214,32 +249,45 @@ export default function LogPage() {
   function addCustom() {
     const name = cleanName(newName);
     if (!name) return;
-    setRows((all) => [...all, { name, alt: newExerciseAlt, enabled: true, sets: [{ weight: "0", reps: "10" }] }]);
+    setRows((all) => [
+      ...all,
+      { name, alt: newExerciseAlt, enabled: true, sets: [{ weight: "0", reps: "10" }, { weight: "0", reps: "10" }] },
+    ]);
     setNewName("");
     setNewExerciseAlt(false);
   }
 
-  const setField = (i: number, j: number, field: "weight" | "reps", v: string) =>
-    update(i, (x) => ({ ...x, sets: x.sets.map((y, k) => (k === j ? { ...y, [field]: v } : y)) }));
+  const setReps = (i: number, j: number, v: string) =>
+    update(i, (x) => ({ ...x, sets: x.sets.map((y, k) => (k === j ? { ...y, reps: v } : y)) }));
+
+  const setWeight = (i: number, v: string) =>
+    update(i, (x) => ({ ...x, sets: x.sets.map((set) => ({ ...set, weight: v })) }));
 
   return (
     <Card title="Log workout">
-      <form onSubmit={(event: Event) => { event.preventDefault(); void save(); }}>
-      <div class="grid grid-cols-5 gap-2">
-      <label class="col-span-2 flex flex-col gap-1 text-xs font-medium text-ink-muted">
-        Workout day
-        <Select
-          name="day"
-          required
-          value={day}
-          onChange={(e: Event) => setDay((e.currentTarget as HTMLSelectElement).value as DayName)}
-        >
-          {DAYS.map((d) => (
-            <option key={d} value={d}>{d}</option>
-          ))}
-        </Select>
-      </label>
-      <label class="col-span-3 flex flex-col gap-1 text-xs font-medium text-ink-muted">
+      <form
+        class="-mx-3 -mt-2 sm:-mx-2"
+        onSubmit={(event: Event) => { event.preventDefault(); void save(); }}
+      >
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div class="min-w-0 flex-1">
+        <span class="text-xs font-medium text-ink-muted">Workout</span>
+        <Tabs value={day} onValueChange={(value) => setDay(value as DayName)}>
+          <TabsList>
+            {DAYS.map((d) => (
+              <TabsTrigger
+                key={d}
+                value={d}
+                current={day}
+                onSelect={(value) => setDay(value as DayName)}
+              >
+                {d}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
+      <label class="flex shrink-0 flex-col gap-1 text-xs font-medium text-ink-muted sm:w-40">
         Date
         <Input
           name="date"
@@ -250,64 +298,62 @@ export default function LogPage() {
         />
       </label>
       </div>
-      <p class="mt-2 text-xs text-ink-muted" role="status" aria-live="polite">
-        {draftStatus === "unavailable"
-          ? "Local draft backup is unavailable. Save this workout before leaving the page."
-          : draftStatus === "restored"
-            ? "Draft restored from this device. Save workout to add it to your history."
-            : "Draft saved locally as you edit. Save workout adds it to your history."}
-      </p>
-      <div class="mt-4 flex flex-col gap-3">
+      <div class="mt-3 flex flex-col gap-2 sm:mt-4 sm:gap-3">
         {rows.map((r, i) => (
-          <div key={r.name} class="rounded-lg border border-line p-3">
-            <label class="flex min-h-11 items-center gap-3 text-base font-medium text-ink">
-              <input
-                class="size-5"
-                type="checkbox"
-                checked={r.enabled}
-                onChange={() => update(i, (x) => ({ ...x, enabled: !x.enabled }))}
-              />
-              {r.name}
-              {r.alt ? <Badge tone="neutral">alt</Badge> : null}
-            </label>
+          <div key={r.name} class="rounded-lg border border-line p-2 sm:p-3">
+            <div class="flex min-h-11 items-center gap-3">
+              <label class="flex min-w-0 flex-1 items-center gap-3 text-sm font-medium text-ink">
+                <input
+                  class="size-5 shrink-0"
+                  type="checkbox"
+                  checked={r.enabled}
+                  onChange={() => update(i, (x) => ({ ...x, enabled: !x.enabled }))}
+                />
+                <span class="min-w-0">{r.name}</span>
+                {r.alt ? <Badge tone="neutral">alt</Badge> : null}
+              </label>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <Input
+                  class="w-24"
+                  id={`${fieldKey(i, 0, "weight")}-input`}
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="9999.5"
+                  inputMode="decimal"
+                  aria-label={`${r.name}, weight in kilograms`}
+                  aria-invalid={Boolean(errors[fieldKey(i, 0, "weight")])}
+                  aria-describedby={errors[fieldKey(i, 0, "weight")] ? `${fieldKey(i, 0, "weight")}-error` : undefined}
+                  value={r.sets[0]?.weight ?? ""}
+                  onFocus={(e: Event) => (e.currentTarget as HTMLInputElement).select()}
+                  onBlur={() => validateFieldValue(i, 0, "weight", r.sets[0]?.weight ?? "")}
+                  onInput={(e: Event) => {
+                    const value = (e.currentTarget as HTMLInputElement).value;
+                    setWeight(i, value);
+                    if (errors[fieldKey(i, 0, "weight")]) validateFieldValue(i, 0, "weight", value);
+                  }}
+                />
+                <label class="text-xs text-ink-muted" for={`${fieldKey(i, 0, "weight")}-input`}>
+                  kg
+                </label>
+              </div>
+            </div>
+            {errors[fieldKey(i, 0, "weight")] ? (
+              <p id={`${fieldKey(i, 0, "weight")}-error`} class="mt-1 text-xs text-danger">
+                {errors[fieldKey(i, 0, "weight")]}
+              </p>
+            ) : null}
             {r.enabled ? (
-              <div class="mt-2 flex flex-col gap-2">
+              <div class="mt-2 flex gap-2 overflow-x-auto pb-1">
                 {r.sets.map((s, j) => (
-                  <div key={j} class="flex items-center gap-1.5">
-                    <div class="min-w-0 flex-1">
-                      <label class="sr-only" for={`${fieldKey(i, j, "weight")}-input`}>
-                        {r.name}, set {j + 1}, weight in kilograms
-                      </label>
-                      <Input
-                        id={`${fieldKey(i, j, "weight")}-input`}
-                        type="number"
-                        step="0.5"
-                        min="0"
-                        max="9999.5"
-                        inputMode="decimal"
-                        aria-invalid={Boolean(errors[fieldKey(i, j, "weight")])}
-                        aria-describedby={errors[fieldKey(i, j, "weight")] ? `${fieldKey(i, j, "weight")}-error` : undefined}
-                        value={s.weight}
-                        onFocus={(e: Event) => (e.currentTarget as HTMLInputElement).select()}
-                        onBlur={() => validateFieldValue(i, j, "weight", s.weight)}
-                        onInput={(e: Event) => {
-                          const value = (e.currentTarget as HTMLInputElement).value;
-                          setField(i, j, "weight", value);
-                          if (errors[fieldKey(i, j, "weight")]) validateFieldValue(i, j, "weight", value);
-                        }}
-                      />
-                      {errors[fieldKey(i, j, "weight")] ? (
-                        <p id={`${fieldKey(i, j, "weight")}-error`} class="mt-1 text-xs text-danger">
-                          {errors[fieldKey(i, j, "weight")]}
-                        </p>
-                      ) : null}
-                    </div>
-                    <span class="shrink-0 text-xs text-ink-muted">kg ×</span>
-                    <div class="min-w-0 flex-1">
+                  <div key={j} class="flex shrink-0 items-center gap-1.5">
+                    <span class="text-xs text-ink-muted">Set {j + 1}</span>
+                    <div>
                       <label class="sr-only" for={`${fieldKey(i, j, "reps")}-input`}>
                         {r.name}, set {j + 1}, reps
                       </label>
                       <Input
+                        class="w-20"
                         id={`${fieldKey(i, j, "reps")}-input`}
                         type="number"
                         min="1"
@@ -321,7 +367,7 @@ export default function LogPage() {
                         onBlur={() => validateFieldValue(i, j, "reps", s.reps)}
                         onInput={(e: Event) => {
                           const value = (e.currentTarget as HTMLInputElement).value;
-                          setField(i, j, "reps", value);
+                          setReps(i, j, value);
                           if (errors[fieldKey(i, j, "reps")]) validateFieldValue(i, j, "reps", value);
                         }}
                       />
@@ -331,44 +377,46 @@ export default function LogPage() {
                         </p>
                       ) : null}
                     </div>
-                    <span class="shrink-0 text-xs text-ink-muted">reps</span>
-                    <Button
-                      variant="danger"
-                      size="icon"
-                      icon="x"
-                      type="button"
-                      class="size-12 shrink-0 bg-danger/80 p-0 text-white hover:bg-danger/90"
-                      aria-label={`Remove set ${j + 1} from ${r.name}`}
-                      onClick={() => update(i, (x) => ({ ...x, sets: x.sets.filter((_, k) => k !== j) }))}
-                    />
                   </div>
                 ))}
               </div>
             ) : null}
             <div class="mt-2 flex items-center justify-between gap-2 border-t border-line pt-2">
               {r.enabled ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  type="button"
-                  onClick={() =>
-                    update(i, (x) => {
-                      const last = x.sets[x.sets.length - 1] ?? { weight: "0", reps: "10" };
-                      return { ...x, sets: [...x.sets, { ...last }] };
-                    })
-                  }
-                >
-                  + Add set
-                </Button>
+                  <div class="flex gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      type="button"
+                      class="shrink-0 whitespace-nowrap"
+                      onClick={() =>
+                        update(i, (x) => {
+                          const last = x.sets[x.sets.length - 1] ?? { weight: "0", reps: "10" };
+                          return { ...x, sets: [...x.sets, { ...last }] };
+                        })
+                      }
+                    >
+                      + Add set
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      type="button"
+                      class="shrink-0 whitespace-nowrap"
+                      disabled={r.sets.length <= 1}
+                      onClick={() => update(i, (x) => ({ ...x, sets: x.sets.slice(0, -1) }))}
+                    >
+                      - Del Set
+                    </Button>
+                  </div>
               ) : <span />}
               <div class="flex gap-2">
                 <Button
-                  variant="ghost"
                   size="sm"
                   type="button"
                   onClick={() => setRows((all) => all.filter((_, idx) => idx !== i))}
                 >
-                  Remove exercise
+                  Remove
                 </Button>
               </div>
             </div>
