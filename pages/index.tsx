@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@spacefast/zero/client";
-import { Badge, Button, Card, Checkbox, Input, Tabs, TabsList, TabsTrigger } from "@spacefast/zero/kit";
+import { Badge, Button, Card, Checkbox, Input, Tabs } from "@spacefast/zero/kit";
 import { useEffect, useState } from "preact/hooks";
 import {
   DAYS,
@@ -288,18 +288,22 @@ export default function LogPage() {
       <div class="min-w-0 flex-1">
         <span class="text-xs font-medium text-ink-muted">Workout</span>
         <Tabs value={day} onValueChange={(value) => setDay(value as DayName)}>
-          <TabsList>
+          <div role="tablist" class="flex w-full items-center gap-1 rounded-lg border border-line bg-surface p-1">
             {DAYS.map((d) => (
-              <TabsTrigger
+              <button
                 key={d}
-                value={d}
-                current={day}
-                onSelect={(value) => setDay(value as DayName)}
+                type="button"
+                role="tab"
+                aria-selected={day === d}
+                class={`min-w-0 flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  day === d ? "bg-accent text-accent-foreground" : "text-ink-muted hover:text-ink"
+                }`}
+                onClick={() => setDay(d)}
               >
                 {d}
-              </TabsTrigger>
+              </button>
             ))}
-          </TabsList>
+          </div>
         </Tabs>
       </div>
       <label class="flex shrink-0 flex-col gap-1 text-xs font-medium text-ink-muted sm:w-40">

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { navigate, SignInWithGoogle, signOut, useAuth, useMutation, useQuery } from "@spacefast/zero/client";
-import { Avatar, Badge, Button, Dialog, Icon, Menu, MenuItem, MenuSeparator, Select, Spinner, Tabs, TabsContent, TabsList, TabsTrigger } from "@spacefast/zero/kit";
+import { Avatar, Badge, Button, Dialog, Icon, Menu, MenuItem, MenuSeparator, Select, Spinner, Tabs, TabsContent } from "@spacefast/zero/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DAYS, defaultWorkoutSettings, WEEKDAYS, type DayName, type WorkoutExerciseSetting, type WorkoutSettings } from "../shared/workout";
 
@@ -91,13 +91,22 @@ function ConfigureDialog({
       }
     >
       <Tabs value={activeDay} onValueChange={(value) => setActiveDay(value as DayName)}>
-        <TabsList>
+        <div role="tablist" class="flex w-full items-center gap-1 rounded-lg border border-line bg-surface p-1">
           {DAYS.map((day) => (
-            <TabsTrigger key={day} value={day} current={activeDay} onSelect={(value) => setActiveDay(value as DayName)}>
+            <button
+              key={day}
+              type="button"
+              role="tab"
+              aria-selected={activeDay === day}
+              class={`min-w-0 flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                activeDay === day ? "bg-accent text-accent-foreground" : "text-ink-muted hover:text-ink"
+              }`}
+              onClick={() => setActiveDay(day)}
+            >
               {day}
-            </TabsTrigger>
+            </button>
           ))}
-        </TabsList>
+        </div>
         {DAYS.map((day) => {
           const dayKey = dayField(day);
           const exerciseKey = exerciseField(day);
