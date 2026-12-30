@@ -99,7 +99,7 @@ export default capsule({
   queries: {
     workouts: query(async (ctx) =>
       ctx.db.workouts
-        .withIndex("by_owner", (range) => range.eq("ownerId", ctx.auth.userId))
+        .withIndex("by_owner_date", (range) => range.eq("ownerId", ctx.auth.userId))
         .order("desc")
         .collect()
     ),

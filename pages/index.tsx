@@ -418,7 +418,6 @@ export default function LogPage() {
                       + Add set
                     </Button>
                     <Button
-                      variant="danger"
                       size="sm"
                       type="button"
                       class="shrink-0 whitespace-nowrap"
@@ -431,6 +430,7 @@ export default function LogPage() {
               ) : <span />}
               <div class="flex gap-2">
                 <Button
+                  variant="danger"
                   size="sm"
                   type="button"
                   onClick={() => setRows((all) => all.filter((_, idx) => idx !== i))}
