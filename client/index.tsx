@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { navigate, SignInWithGoogle, signOut, useAuth, useMutation, useQuery } from "@spacefast/zero/client";
 import { Avatar, Badge, Button, Dialog, Icon, Menu, MenuItem, MenuSeparator, Select, Spinner, Tabs, TabsContent, TabsList, TabsTrigger } from "@spacefast/zero/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { DAYS, defaultWorkoutSettings, WEEKDAYS, type DayName, type WorkoutExerciseSetting, type WorkoutSettings } from "../shared/workout";
 
 function ConfigureDialog({
@@ -16,6 +16,9 @@ function ConfigureDialog({
   const saveSettings = useMutation<[string, string, string, string, string, string], void>("saveSettings");
   const [draft, setDraft] = useState<WorkoutSettings>(defaultWorkoutSettings());
   const [activeDay, setActiveDay] = useState<DayName>("Push");
+  const [dragging, setDragging] = useState<{ day: DayName; index: number; pointerId: number; dropIndex: number }>();
+  const exerciseRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     if (settings) {
@@ -52,6 +55,26 @@ function ConfigureDialog({
       [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
       return next;
     });
+  };
+  const reorderExercise = (day: DayName, index: number, dropIndex: number) => {
+    updateExercises(day, (items) => {
+      if (dropIndex === index || dropIndex === index + 1) return items;
+      const next = [...items];
+      const [moved] = next.splice(index, 1);
+      next.splice(dropIndex > index ? dropIndex - 1 : dropIndex, 0, moved);
+      return next;
+    });
+  };
+  const finishDrag = () => {
+    if (!dragging) return;
+    const { day, index, dropIndex } = dragging;
+    if (dropIndex !== index && dropIndex !== index + 1) {
+      reorderExercise(day, index, dropIndex);
+      const position = dropIndex > index ? dropIndex : dropIndex + 1;
+      const items = draft[exerciseField(day)];
+      setAnnouncement(`${items[index].name} moved to position ${position} of ${items.length}.`);
+    }
+    setDragging(undefined);
   };
 
   return (
@@ -96,10 +119,73 @@ function ConfigureDialog({
                 <div>
                   <p class="text-sm font-medium text-ink">Default exercises</p>
                   <p class="mt-1 text-xs text-ink-muted">Checked exercises are defaults; unchecked exercises stay available as alternatives.</p>
+                  <p class="mt-1 text-xs text-ink-muted">Drag the handle to reorder on touch devices, or use the arrow buttons.</p>
                 </div>
                 <div class="flex flex-col gap-2">
-                  {draft[exerciseKey].map((exercise, index) => (
-                    <div key={exercise.name} class="flex items-center gap-2 rounded-lg border border-line p-2">
+                  {draft[exerciseKey].map((exercise, index) => {
+                    const isDragging = dragging?.day === day && dragging.index === index;
+                    const showDropMarker =
+                      dragging?.day === day &&
+                      dragging.dropIndex === index &&
+                      dragging.index !== index &&
+                      dragging.index + 1 !== index;
+                    return (
+                    <div key={exercise.name}>
+                      {showDropMarker ? <div class="h-1 rounded-full bg-accent" aria-hidden="true" /> : null}
+                      <div
+                        ref={(element) => {
+                          exerciseRefs.current[`${day}:${index}`] = element;
+                        }}
+                        class={`flex items-center gap-2 rounded-lg border border-line p-2 transition ${
+                          isDragging ? "relative z-10 scale-[1.02] bg-surface opacity-80 shadow-lg" : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          class="touch-none select-none rounded p-1 text-ink-muted cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                          aria-label={`Drag to reorder ${exercise.name}`}
+                          onPointerDown={(event: PointerEvent) => {
+                            if (event.button !== 0) return;
+                            event.preventDefault();
+                            (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
+                            setDragging({ day, index, pointerId: event.pointerId, dropIndex: index });
+                          }}
+                          onPointerMove={(event: PointerEvent) => {
+                            if (
+                              !dragging ||
+                              dragging.day !== day ||
+                              dragging.pointerId !== event.pointerId
+                            ) {
+                              return;
+                            }
+                            const items = draft[exerciseKey];
+                            const dropIndex = items.findIndex((_, itemIndex) => {
+                              const row = exerciseRefs.current[`${day}:${itemIndex}`];
+                              return row ? event.clientY < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2 : false;
+                            });
+                            setDragging((current) =>
+                              current && current.pointerId === event.pointerId
+                                ? { ...current, dropIndex: dropIndex === -1 ? items.length : dropIndex }
+                                : current
+                            );
+                          }}
+                          onPointerUp={(event: PointerEvent) => {
+                            if (dragging?.pointerId !== event.pointerId) return;
+                            finishDrag();
+                          }}
+                          onPointerCancel={(event: PointerEvent) => {
+                            if (dragging?.pointerId === event.pointerId) setDragging(undefined);
+                          }}
+                        >
+                          <span class="grid grid-cols-2 gap-0.5" aria-hidden="true">
+                            <span class="size-1 rounded-full bg-current" />
+                            <span class="size-1 rounded-full bg-current" />
+                            <span class="size-1 rounded-full bg-current" />
+                            <span class="size-1 rounded-full bg-current" />
+                            <span class="size-1 rounded-full bg-current" />
+                            <span class="size-1 rounded-full bg-current" />
+                          </span>
+                        </button>
                       <input
                         class="size-5 shrink-0"
                         type="checkbox"
@@ -137,9 +223,15 @@ function ConfigureDialog({
                           <Icon name="chevron-down" />
                         </Button>
                       </div>
+                      </div>
                     </div>
-                  ))}
+                    );
+                  })}
+                  {dragging?.day === day && dragging.dropIndex === draft[exerciseKey].length && dragging.index !== draft[exerciseKey].length - 1 ? (
+                    <div class="h-1 rounded-full bg-accent" aria-hidden="true" />
+                  ) : null}
                 </div>
+                <div class="sr-only" aria-live="polite">{announcement}</div>
               </div>
             </TabsContent>
           );
