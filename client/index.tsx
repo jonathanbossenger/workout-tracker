@@ -90,7 +90,8 @@ function ConfigureDialog({
         </>
       }
     >
-      <Tabs value={activeDay} onValueChange={(value) => setActiveDay(value as DayName)}>
+      <div class="configure-dialog-content">
+        <Tabs value={activeDay} onValueChange={(value) => setActiveDay(value as DayName)}>
         <div role="tablist" class="flex w-full items-center gap-1 rounded-lg border border-line bg-surface p-1">
           {DAYS.map((day) => (
             <button
@@ -246,6 +247,7 @@ function ConfigureDialog({
           );
         })}
       </Tabs>
+      </div>
     </Dialog>
   );
 }
@@ -285,12 +287,25 @@ function AuthControls() {
 
 export function Layout({ children }: { children: ComponentChildren }) {
   return (
-    <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
-      <header class="flex items-center justify-between gap-3 px-4 pt-4">
-        <span class="text-base font-semibold text-ink">Workout Tracker</span>
-        <AuthControls />
-      </header>
-      <main class="flex flex-1 flex-col gap-3 px-2 pb-6 pt-2 sm:gap-4 sm:px-4 sm:pt-3">{children}</main>
-    </div>
+    <>
+      <style>{`
+        dialog:has(.configure-dialog-content) {
+          min-block-size: calc(100dvh - 2rem);
+          max-block-size: calc(100dvh - 2rem);
+        }
+
+        dialog:has(.configure-dialog-content) > div {
+          max-block-size: calc(100dvh - 2rem);
+          overflow-y: auto;
+        }
+      `}</style>
+      <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
+        <header class="flex items-center justify-between gap-3 px-4 pt-4">
+          <span class="text-base font-semibold text-ink">Workout Tracker</span>
+          <AuthControls />
+        </header>
+        <main class="flex flex-1 flex-col gap-3 px-2 pb-6 pt-2 sm:gap-4 sm:px-4 sm:pt-3">{children}</main>
+      </div>
+    </>
   );
 }
