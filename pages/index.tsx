@@ -468,11 +468,12 @@ export default function LogPage() {
         class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface px-3 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
-        <div class="mx-auto flex w-full max-w-2xl justify-end">
+        <div class="mx-auto flex w-full max-w-2xl justify-center">
           <Button
             variant="primary"
             type="submit"
             disabled={!loaded || saving}
+            class="w-full justify-center bg-success font-bold text-white hover:bg-success/90 sm:w-48"
           >
             {saving ? "Saving..." : "Save workout"}
           </Button>
